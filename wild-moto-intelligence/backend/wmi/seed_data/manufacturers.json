@@ -1,0 +1,170 @@
+{
+  "_comment": "Seed data. Only sources verified live are included (see verification_note). Manufacturers without verified sources have no URLs: add and verify them via the Source Library. Do not add unverified URLs here.",
+  "manufacturers": [
+    {
+      "slug": "honda", "name": "Honda", "country": "Japan",
+      "website_url": "https://www.honda.co.uk/motorcycles.html",
+      "allowed_domains": ["honda.co.uk", "hondanews.eu"],
+      "sources": [
+        {
+          "name": "Honda UK — motorcycle range",
+          "url": "https://www.honda.co.uk/motorcycles/range.html",
+          "market": "GB", "source_type": "model_range", "adapter": "honda_uk_range",
+          "schedule_hours": 24,
+          "extraction_method": "HTML: .hme-range__item cards (name, UK price, tags, image asset model-year hint)",
+          "verification_note": "Verified 2026-11-21: HTTP 200, server-rendered, 62 model cards. robots.txt allows /."
+        },
+        {
+          "name": "Honda UK — 2027 range (coming soon)",
+          "url": "https://www.honda.co.uk/motorcycles/range/coming-soon.html",
+          "market": "GB", "source_type": "model_range", "adapter": "html_sections",
+          "schedule_hours": 24,
+          "config": {
+            "start_after": "h1",
+            "heading_tags": ["h3"],
+            "stop_regex": "^(More From Honda|Useful Links|Find Us On)$",
+            "exclude_within": [".hme-range__item", "nav", "header", "footer"],
+            "inherit_page_year": true,
+            "section_category": "model_announcement"
+          },
+          "extraction_method": "HTML: h3 teaser sections after the page h1",
+          "verification_note": "Verified 2026-11-21: HTTP 200, linked from range page as '2027 Range'; h1 '2027 Honda Motorcycles'."
+        },
+        {
+          "name": "Honda UK Media Newsroom — motorcycle press releases (RSS)",
+          "url": "https://hondanews.eu/gb/en/motorcycles/rss/pressreleases/feed.rss",
+          "market": "GB", "source_type": "press_releases", "adapter": "generic_rss",
+          "schedule_hours": 24,
+          "config": {"strip_query_params": true},
+          "extraction_method": "RSS 2.0 via feedparser; UTM parameters stripped from links",
+          "verification_note": "Verified 2026-11-21: HTTP 200, 10 items, advertised by <link rel=alternate> on hondanews.eu/gb/en/motorcycles/media/pressreleases/list. robots.txt Crawl-delay: 2 (honoured)."
+        },
+        {
+          "name": "Honda UK — CBR650R specifications & price",
+          "url": "https://www.honda.co.uk/motorcycles/range/super-sport/cbr650r/specifications-and-price.html",
+          "market": "GB", "source_type": "spec_page", "adapter": "honda_uk_spec_page",
+          "schedule_hours": 24,
+          "config": {"model_name": "CBR650R"},
+          "extraction_method": "HTML: .hme-bike-specifications-compare spec groups, colour picker, price",
+          "verification_note": "Verified 2026-11-21: HTTP 200, 11 spec groups, 36 spec rows, 2 colours, price."
+        }
+      ]
+    },
+    {
+      "slug": "yamaha", "name": "Yamaha", "country": "Japan",
+      "website_url": "https://www.yamaha-motor.eu/gb/en/",
+      "allowed_domains": ["yamaha-motor.eu"],
+      "sources": [
+        {
+          "name": "Yamaha UK — news articles (GB sitemap)",
+          "url": "https://www.yamaha-motor.eu/gb/en.sitemap.xml",
+          "market": "GB", "source_type": "news", "adapter": "generic_sitemap",
+          "schedule_hours": 24,
+          "config": {
+            "include_regex": "^https://www\\.yamaha-motor\\.eu/gb/en/news/\\d{4}/",
+            "item_type": "article",
+            "new_item_category": "press_release",
+            "enrich": "aem_model_json",
+            "max_enrich_per_scan": 15
+          },
+          "extraction_method": "XML sitemap filtered to /gb/en/news/YYYY/; new articles enriched from AEM .model.json (title, date)",
+          "verification_note": "Verified 2026-11-21: listed in robots.txt via gb/en.sitemap-index.xml; 507 news URLs with lastmod."
+        },
+        {
+          "name": "Yamaha UK — motorcycle pages (sitemap)",
+          "url": "https://www.yamaha-motor.eu/gb/en.sitemap.motorcycles-sitemap.xml",
+          "market": "GB", "source_type": "sitemap", "adapter": "generic_sitemap",
+          "schedule_hours": 168,
+          "config": {
+            "include_regex": "^https://www\\.yamaha-motor\\.eu/gb/en/motorcycles/",
+            "item_type": "page",
+            "new_item_category": "page_added",
+            "model_page_regex": "/pdp/"
+          },
+          "extraction_method": "XML sitemap (motorcycles section)",
+          "verification_note": "Verified 2026-11-21: listed in gb/en.sitemap-index.xml; category pages + product pages."
+        },
+        {
+          "name": "Yamaha UK — Ténéré 700 (Low) product data",
+          "url": "https://www.yamaha-motor.eu/gb/en/motorcycles/adventure/pdp/t-n-r-700-low/",
+          "market": "GB", "source_type": "model_page", "adapter": "yamaha_product",
+          "schedule_hours": 24,
+          "extraction_method": "AEM page model (.model.json) → product-data URL advertised by that page (hyperdriveEndpoint)",
+          "verification_note": "Verified 2026-11-21: page listed in motorcycles sitemap; page model advertises hyperdrive.yamaha-motor.eu product URL; product JSON has productYear, colourName, techSpecifications."
+        }
+      ]
+    },
+    {
+      "slug": "triumph", "name": "Triumph", "country": "United Kingdom",
+      "website_url": "https://www.triumphmotorcycles.co.uk/",
+      "allowed_domains": ["triumphmotorcycles.co.uk", "triumphmotorcycles.com"],
+      "sources": [
+        {
+          "name": "Triumph UK — motorcycle pages (sitemap)",
+          "url": "https://www.triumphmotorcycles.co.uk/sitemap.xml",
+          "market": "GB", "source_type": "sitemap", "adapter": "generic_sitemap",
+          "schedule_hours": 24,
+          "config": {
+            "include_regex": "^https://www\\.triumphmotorcycles\\.co\\.uk/motorcycles/",
+            "exclude_regex": "/(test-ride|pre-order|forms?)(/|$)|/(success|failure)$",
+            "item_type": "page",
+            "new_item_category": "page_added",
+            "model_page_regex": "^https://www\\.triumphmotorcycles\\.co\\.uk/motorcycles/[^/]+/[^/]+/[^/]+$"
+          },
+          "extraction_method": "XML sitemap filtered to /motorcycles/",
+          "verification_note": "Verified 2026-11-21: listed in robots.txt; 256 /motorcycles/ URLs with lastmod."
+        },
+        {
+          "name": "Triumph UK — news articles (sitemap)",
+          "url": "https://www.triumphmotorcycles.co.uk/sitemap.xml",
+          "market": "GB", "source_type": "news", "adapter": "generic_sitemap",
+          "schedule_hours": 24,
+          "config": {
+            "include_regex": "^https://www\\.triumphmotorcycles\\.co\\.uk/for-the-ride/news/.+-\\d{4}-\\d{2}-\\d{2}$",
+            "item_type": "article",
+            "new_item_category": "press_release",
+            "date_from_url_regex": "(\\d{4}-\\d{2}-\\d{2})$"
+          },
+          "extraction_method": "XML sitemap filtered to dated /for-the-ride/news/ articles",
+          "verification_note": "Verified 2026-11-21: 599 news URLs; article slugs end in publication date."
+        },
+        {
+          "name": "Triumph UK — news RSS feed",
+          "url": "https://www.triumphmotorcycles.co.uk/for-the-ride/news/rss-news-feed",
+          "market": "GB", "source_type": "news", "adapter": "generic_rss",
+          "schedule_hours": 24,
+          "extraction_method": "RSS 2.0 via feedparser",
+          "verification_note": "Verified 2026-11-21: HTTP 200, valid RSS but contains 0 items. Kept so any future items are detected."
+        },
+        {
+          "name": "Triumph UK — Trident 660",
+          "url": "https://www.triumphmotorcycles.co.uk/motorcycles/roadsters/trident/trident-660",
+          "market": "GB", "source_type": "model_page", "adapter": "triumph_model_page",
+          "schedule_hours": 24,
+          "config": {"model_name": "Trident 660"},
+          "extraction_method": "HTML (Next.js SSR): 'From £' price, spec accordion h4/p pairs",
+          "verification_note": "Verified 2026-11-21: HTTP 200, 'From £7,825.00', full spec list in SSR HTML."
+        }
+      ]
+    },
+    {"slug": "kawasaki", "name": "Kawasaki", "country": "Japan", "allowed_domains": [], "sources": []},
+    {"slug": "suzuki", "name": "Suzuki", "country": "Japan", "allowed_domains": [], "sources": []},
+    {"slug": "bmw-motorrad", "name": "BMW Motorrad", "country": "Germany", "allowed_domains": [], "sources": []},
+    {"slug": "ducati", "name": "Ducati", "country": "Italy", "allowed_domains": [], "sources": []},
+    {"slug": "aprilia", "name": "Aprilia", "country": "Italy", "allowed_domains": [], "sources": []},
+    {"slug": "moto-guzzi", "name": "Moto Guzzi", "country": "Italy", "allowed_domains": [], "sources": []},
+    {"slug": "royal-enfield", "name": "Royal Enfield", "country": "India", "allowed_domains": [], "sources": []},
+    {"slug": "ktm", "name": "KTM", "country": "Austria", "allowed_domains": [], "sources": []},
+    {"slug": "husqvarna", "name": "Husqvarna", "country": "Sweden/Austria", "allowed_domains": [], "sources": []},
+    {"slug": "vespa", "name": "Vespa", "country": "Italy", "allowed_domains": [], "sources": []},
+    {"slug": "piaggio", "name": "Piaggio", "country": "Italy", "allowed_domains": [], "sources": []},
+    {"slug": "indian", "name": "Indian Motorcycle", "country": "United States", "allowed_domains": [], "sources": []},
+    {"slug": "harley-davidson", "name": "Harley-Davidson", "country": "United States", "allowed_domains": [], "sources": []},
+    {"slug": "bsa", "name": "BSA", "country": "United Kingdom", "allowed_domains": [], "sources": []},
+    {"slug": "cfmoto", "name": "CFMOTO", "country": "China", "allowed_domains": [], "sources": []},
+    {"slug": "voge", "name": "Voge", "country": "China", "allowed_domains": [], "sources": []},
+    {"slug": "benelli", "name": "Benelli", "country": "Italy/China", "allowed_domains": [], "sources": []},
+    {"slug": "zero", "name": "Zero Motorcycles", "country": "United States", "allowed_domains": [], "sources": []},
+    {"slug": "mv-agusta", "name": "MV Agusta", "country": "Italy", "allowed_domains": [], "sources": []}
+  ]
+}

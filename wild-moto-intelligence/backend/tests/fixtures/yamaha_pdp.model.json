@@ -1,0 +1,10 @@
+{
+ "title": "Ténéré 700 (Low)",
+ "templateName": "product-details-page-template",
+ "language": "en-GB",
+ ":path": "/gb/en/motorcycles/adventure/pdp/t-n-r-700-low",
+ "hyperdriveEndpoint": "https://hyperdrive.yamaha-motor.eu/products/yme-prod-uk/slug=t-n-r-700-low?locale=en-GB",
+ "countryCode": "GB",
+ "categoryTitle": "Motorcycles",
+ ":type": "yme/components/pages/product-details-page"
+}
