@@ -104,9 +104,14 @@ class ManufacturerIn(BaseModel):
     @field_validator("allowed_domains")
     @classmethod
     def _domains(cls, v: list[str]) -> list[str]:
+        from wmi.config import get_settings
+
         out = []
         for d in v:
             nd = normalise_domain(d)
+            if nd == "localhost" and get_settings().allow_private_hosts:
+                out.append(nd)  # test fixtures only (WMI_ALLOW_PRIVATE_HOSTS=true)
+                continue
             if not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+", nd):
                 raise ValueError(f"'{d}' is not a valid domain name")
             out.append(nd)
@@ -161,10 +166,10 @@ def create_manufacturer(body: ManufacturerIn, db: Session = Depends(get_db)) -> 
 
 
 @router.get("/manufacturers/{manufacturer_id}")
-def get_manufacturer(manufacturer_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_manufacturer(manufacturer_id: int, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     m = db.get(Manufacturer, manufacturer_id) or _404("Manufacturer")
     sources = db.scalars(select(Source).where(Source.manufacturer_id == m.id).order_by(Source.name)).all()
-    return ser.manufacturer(m, sources=[ser.source(s, running=is_running(s.id)) for s in sources])
+    return ser.manufacturer(m, sources=[ser.source(s, running=_busy(request, s.id)) for s in sources])
 
 
 @router.patch("/manufacturers/{manufacturer_id}")
@@ -230,7 +235,9 @@ class SourcePatch(BaseModel):
 def _check_url(db: Session, manufacturer_id: int, url: str) -> str:
     m = db.get(Manufacturer, manufacturer_id) or _404("Manufacturer")
     try:
-        return validate_url(url, m.allowed_domains or [])
+        from wmi.config import get_settings
+
+        return validate_url(url, m.allowed_domains or [], allow_private=get_settings().allow_private_hosts)
     except UrlNotAllowed as exc:
         raise HTTPException(422, f"URL rejected: {exc}") from exc
 
@@ -240,15 +247,20 @@ def adapters() -> list[dict[str, Any]]:
     return list_adapters()
 
 
+def _busy(request: Request, source_id: int) -> bool:
+    executor = getattr(request.app.state, "executor", None)
+    return is_running(source_id) or bool(executor and source_id in executor.queued())
+
+
 @router.get("/sources")
-def list_sources(manufacturer_id: int | None = None, health: str | None = None,
+def list_sources(request: Request, manufacturer_id: int | None = None, health: str | None = None,
                  db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     q = select(Source).join(Manufacturer).order_by(Manufacturer.name, Source.name)
     if manufacturer_id:
         q = q.where(Source.manufacturer_id == manufacturer_id)
     if health:
         q = q.where(Source.health == health)
-    return [ser.source(s, running=is_running(s.id)) for s in db.scalars(q).all()]
+    return [ser.source(s, running=_busy(request, s.id)) for s in db.scalars(q).all()]
 
 
 @router.post("/sources", status_code=201)
@@ -269,9 +281,9 @@ def create_source(body: SourceIn, db: Session = Depends(get_db)) -> dict[str, An
 
 
 @router.get("/sources/{source_id}")
-def get_source(source_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_source(source_id: int, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     s = db.get(Source, source_id) or _404("Source")
-    d = ser.source(s, running=is_running(s.id))
+    d = ser.source(s, running=_busy(request, s.id))
     d["item_counts"] = dict(db.execute(select(SourceItem.status, func.count()).where(SourceItem.source_id == s.id)
                                        .group_by(SourceItem.status)).all())
     d["snapshot_count"] = db.scalar(select(func.count()).where(Snapshot.source_id == s.id)) or 0

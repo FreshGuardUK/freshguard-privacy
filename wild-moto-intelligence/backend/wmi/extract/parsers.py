@@ -167,6 +167,7 @@ def normalise_spec_text(value: str) -> str:
     v = v.replace("×", "x").replace("–", "-").replace("—", "-")
     v = re.sub(r"\s*([/@x:,])\s*", r"\1", v)
     v = re.sub(r"(\d),(\d{3})", r"\1\2", v)
+    v = re.sub(r"(\d)\s+(?=[a-z%°ºº])", r"\1", v)  # "810 mm" == "810mm"
     return v
 
 

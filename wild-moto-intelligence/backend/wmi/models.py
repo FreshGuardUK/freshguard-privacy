@@ -332,7 +332,8 @@ class ModelYear(Base):
 
 class ColourOption(Base):
     __tablename__ = "colour_options"
-    __table_args__ = (UniqueConstraint("model_id", "model_year", "name", name="uq_colour"),)
+    # One row per source: each official source's colour observations keep their own provenance.
+    __table_args__ = (UniqueConstraint("model_id", "model_year", "name", "source_id", name="uq_colour_source"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     model_id: Mapped[int] = mapped_column(ForeignKey("models.id", ondelete="CASCADE"), index=True)
