@@ -3,7 +3,7 @@
 This file is the hand-over record between development sessions. Update it at the
 end of every session.
 
-## Current status (end of session 1 — 2026-11-21)
+## Current status (end of session 2 — 2026-12-17)
 
 **Phase 1 (foundation) is complete and the first slice of Phase 2 (real monitoring
 for Honda, Yamaha and Triumph UK) is working against the live websites.** The
@@ -65,15 +65,45 @@ Known not-usable: `https://www.honda.co.uk/motorcycles/ride-with-us/news.html`
 
 ## Next steps (prioritised)
 
-1. **Run `install.bat` / `start.bat` on the Windows PC** and report any problems (scripts untested on Windows).
-2. **Phase 3 polish** — bulk actions per manufacturer, saved filters, "track spec page" button on range items (the Honda range adapter already derives `_spec_url`).
-3. **Phase 4 — dealership audits**: crawler limited to the dealer's domain + `crawl_paths`, model-name matching against the catalogue (aliases), missing/outdated model-year/price/spec/colour/SEO checks, "possible" vs "confirmed" discrepancy labelling, per-dealer action report.
-4. **Phase 6 — more manufacturers**: verify sources for Kawasaki, Suzuki, BMW Motorrad, etc. (start with RSS feeds and sitemaps via generic adapters).
-5. **Phase 5 — Content Studio**: provider implementations behind `wmi.ai.guard` (Anthropic via the official SDK as an optional extra), source-grounded drafting with citations, preview + approval + cost estimate.
-6. **Wild CMS Toolkit profile** once real example output is provided.
-7. Email notifications (SMTP, credentials via keyring, duplicate suppression by finding id).
+1. **Back up the DealerWebs audit app**: from its local session, push it to a private GitHub repo
+   (exclude database, `.env`, CMS credentials). It currently has no off-machine copy we know of.
+2. **Kawasaki and Suzuki UK adapters** (Marriott's brands; hosts allow-listed, robots.txt checked).
+3. **News commercial relevance scoring** (offers/finance/UK prices/new models first; racing and
+   corporate last) with offer amount/APR/expiry extraction and a stated reason per story.
+4. DealerWebs product images (1280×720 white canvas, bike centred, wheels never cropped;
+   watermark needs the user's SVG) — naming rules already implemented.
+5. Connect the audit app to Wild Moto Intelligence's API (manufacturer data crawled once,
+   reused for every dealer) instead of each crawling manufacturers separately.
+6. Daily digest (new findings, live offers, next most valuable task).
+7. Email notifications (SMTP via keyring).
 
 ## Session log
+
+### Session 2 — 2026-12-04 and 2026-12-17
+- GitHub access fixed by the user; both session-1 commits pushed.
+- The DealerWebs Website Audit app (Marriott audit, CMS integration) lives in a **local** Claude
+  Code session on the user's PC ("Wild Moto Intelligence development"); a cloud session cannot
+  reach it. Remote Control folder sharing is listed but "not available" (Claude desktop app likely
+  needs updating). See repo-root `CLAUDE.md`.
+- Environment allow-list extended: `www.marriottmotorcycles.com`, `www.kawasaki.co.uk`,
+  `bikes.suzuki.co.uk` (robots.txt read: Kawasaki sitemap `sitemap-index.xml`, Suzuki
+  `sitemap-bikes.xml`, Marriott disallows `/*?`, `/ajax/`, `/admin/`). No crawling done yet.
+- Added `CLAUDE.md` handover at the repo root.
+- Health: one failed scan → **warning**; error after `failures_before_error` (2) consecutive.
+  Fixed sources staying amber after recovering.
+- Automatic daily backups (keep 14, manual never pruned) and weekly full re-scan, both via an
+  hourly catch-up job (PCs are often off at night). SQLite handles now closed (Windows locks).
+- **GitHub Actions CI** (`.github/workflows/wild-moto-intelligence.yml`): Windows runs
+  `install.bat`, tests, `wmi.bat`, `start.bat` + dashboard check; Linux runs install, tests, E2E.
+  First run **caught a real bug**: database setup crashed on every Windows install
+  (`invalid interpolation syntax`, drive-letter colon rendered as `%3A`). Fixed + regression test.
+  Second run: **Windows 149 passed, all steps green; Linux tests + E2E green.**
+- **DealerWebs CMS specification format** (`wmi/dealerwebs.py`), from the user's Drive doc
+  "DealerWebs Fantic Bike Workflow Prompt": 22 standard fields, house layout, values verbatim,
+  weight qualifiers kept, unpublished → "not confirmed". Honda/Triumph/Yamaha each map 21/22.
+  Dashboard panel with per-field copy buttons and DealerWebs image file names.
+- Live re-scan (17 Dec) detected a **real change**: Triumph added a "Standard Equipment" list to
+  the UK Trident 660 page (classified *equipment*, high confidence, official UK).
 
 ### Session 1 — 2026-11-21
 - Inspected environment; manufacturer hosts were blocked by the cloud network policy → created a dedicated environment and allow-listed the official hosts.

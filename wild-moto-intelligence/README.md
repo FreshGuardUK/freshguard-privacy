@@ -10,7 +10,8 @@ for each one, and puts them in a review queue. **Routine monitoring never uses A
 and makes zero paid API calls.
 
 > Version 0.1.0 — Phase 1 (foundation) and the first slice of Phase 2 (real
-> monitoring of Honda, Yamaha and Triumph UK). See [Feature status](#feature-status).
+> monitoring of Honda, Yamaha and Triumph UK), plus the DealerWebs CMS format and
+> automatic Windows testing. See [Feature status](#feature-status).
 
 ---
 
@@ -91,22 +92,22 @@ Command line (from the project folder): `wmi.bat sources`, `wmi.bat scan --all`,
 
 | Area | Status | Notes |
 |---|---|---|
-| Local launch on Windows (`install.bat`, `start.bat`) | **Implemented — not yet run on Windows** | Same steps verified on Linux from a clean copy (`install.sh`). |
+| Local launch on Windows (`install.bat`, `start.bat`) | **Implemented & tested on Windows** | Every push runs `install.bat`, the full test suite (149 passed), `wmi.bat` and `start.bat` on a Windows machine via GitHub Actions. |
 | Dashboard (8 sections, dark/light) | **Implemented & tested** | Playwright E2E covers the main workflows. |
 | Manufacturer & source management, provenance, verification flag | **Implemented & tested** | |
 | Honda / Yamaha / Triumph adapters | **Implemented & tested** | Fixture tests on saved real pages + live tests (`pytest -m live`) passed on 21 Nov 2026. |
 | Generic adapters (RSS/Atom, sitemap, page text, heading sections) | **Implemented & tested** | Configurable per source without code. |
 | Change detection, classification, evidence, dedupe, versions/diffs | **Implemented & tested** | |
 | Central model catalogue (aliases, years, colours, spec provenance, conflicts) | **Implemented & tested** | Variants are recorded as separate models when the manufacturer lists them separately. |
-| Scheduling (daily/weekly per source, retries/backoff, restart-safe) | **Implemented & tested** | Runs while the app is running; optional log-in start task (`scripts\register-startup-task.bat`, untested on Windows). |
+| Scheduling (daily/weekly per source, retries/backoff, restart-safe) | **Implemented & tested** | Runs while the app is running; weekly full re-scan catches up after the PC was off; one failed scan shows a warning, repeated failures an error. Optional log-in start task (`scripts\register-startup-task.bat`, not yet tested on Windows). |
 | robots.txt (RFC 9309), rate limiting, SSRF protection, local-only binding | **Implemented & tested** | |
 | Findings review workflow & reports (HTML/CSV/JSON) | **Implemented & tested** | |
-| Backups & restore | **Implemented & tested** | SQLite online backup; safety copy before restore. |
+| Backups & restore | **Implemented & tested** | Automatic daily backup (newest 14 kept, manual ones never deleted); SQLite online backup; safety copy before restore. |
 | Dealership records | **Implemented & tested** | Add/edit/remove in the dashboard. |
 | Dealership website audits & comparison | **Planned (Phase 4)** | Data model and UI placeholder only. |
 | AI guardrails (global switch off by default, approval, budget, usage ledger, key storage in OS credential store) | **Implemented & tested** | |
 | AI content generation (Content Studio) | **Planned (Phase 5)** | No AI calls exist in this version. |
-| Wild CMS Toolkit export | **Partial** | Configurable generic semantic HTML/JSON profile; real schema awaits examples from you. |
+| DealerWebs CMS specification format | **Implemented & tested** | Standard DealerWebs field list in the house layout (from your Fantic workflow doc), per-field copy buttons, unpublished fields marked not confirmed, DealerWebs image file names. |
 | Email notifications | **Planned (Phase 6)** | |
 | Further manufacturers | **Planned (Phase 6)** | 19 configured without sources; add once URLs are verified. |
 | Playwright browser rendering for JS-only sites | **Planned** | Not needed for the three current manufacturers. |
@@ -118,7 +119,7 @@ Command line (from the project folder): `wmi.bat sources`, `wmi.bat scan --all`,
 
 ```
 cd backend
-.venv\Scripts\python -m pytest              # 137 deterministic tests (saved fixtures, no network)
+.venv\Scripts\python -m pytest              # 149 deterministic tests (saved fixtures, no network)
 .venv\Scripts\python -m pytest -m live      # 11 live checks against the real manufacturer sites
 cd ..\frontend
 npm run build && npm run e2e                # 3 Playwright end-to-end workflows
