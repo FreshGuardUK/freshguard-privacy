@@ -46,6 +46,81 @@ export default function Specs() {
   );
 }
 
+interface DealerWebsData {
+  model: string; manufacturer: string; model_year: number | null; sources: string[];
+  fields: { label: string; value: string; source_fields: string[] }[];
+  not_confirmed: string[]; not_included: string[]; text: string; html: string; colours: string[];
+  image_names: { zip: string; per_colour: Record<string, string> };
+}
+
+function CopyButton({ text, label = "Copy", what }: { text: string; label?: string; what?: string }) {
+  const toast = useToast();
+  return (
+    <button className="btn sm" title={what ? `Copy ${what}` : "Copy"}
+            onClick={() => copyText(text).then(() => toast(what ? `Copied ${what}` : "Copied"), (e) => toast(errMsg(e), true))}>
+      <Copy size={13} aria-hidden /> {label}
+    </button>
+  );
+}
+
+function DealerWebsPanel({ modelId, sourceId }: { modelId: string; sourceId: number }) {
+  const { data, error, isLoading } = useQuery({
+    queryKey: ["dealerwebs", modelId, sourceId],
+    queryFn: () => api.get<DealerWebsData>(`/models/${modelId}/dealerwebs?source_id=${sourceId}`),
+  });
+  if (error) return <ErrorBox error={error} />;
+  if (isLoading || !data) return <Loading label="Preparing DealerWebs fields…" />;
+  const base = `/api/models/${modelId}/export?profile=dealerwebs&source_id=${sourceId}&download=true`;
+  return (
+    <Card title="DealerWebs CMS specification"
+          sub={`House format: bold label, line break, value. ${data.fields.length} fields from the official source, copied exactly as published.`}
+          right={
+            <>
+              <CopyButton text={data.text} label="Copy all" what="all fields (text)" />
+              <CopyButton text={data.html} label="Copy HTML" what="all fields (CMS HTML)" />
+              <a className="btn sm" href={`${base}&format=text`}><Download size={13} aria-hidden /> .txt</a>
+            </>
+          } flush>
+      <div className="table-wrap">
+        <table className="data">
+          <thead><tr><th style={{ width: 190 }}>DealerWebs field</th><th>Value</th><th style={{ width: 90 }} /></tr></thead>
+          <tbody>
+            {data.fields.map((f) => (
+              <tr key={f.label}>
+                <td className="small cell-title">{f.label}</td>
+                <td className="small" title={`From the manufacturer's "${f.source_fields.join('" + "')}"`}>{f.value}</td>
+                <td style={{ textAlign: "right" }}><CopyButton text={f.value} what={f.label} /></td>
+              </tr>
+            ))}
+            {data.not_confirmed.map((label) => (
+              <tr key={label}>
+                <td className="small muted">{label}</td>
+                <td className="small muted" colSpan={2}>Not confirmed by the official source — leave blank</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {data.colours.length > 0 && (
+        <div style={{ padding: "12px 16px", borderTop: "1px solid var(--border)" }}>
+          <div className="small cell-title" style={{ marginBottom: 6 }}>Image file names</div>
+          <div className="stack" style={{ gap: 6 }}>
+            {Object.entries(data.image_names.per_colour).map(([colour, name]) => (
+              <div key={colour} className="row small"><span className="mono">{name}</span><span className="muted">({colour})</span><CopyButton text={name} what="file name" /></div>
+            ))}
+            <div className="row small"><span className="mono">{data.image_names.zip}</span><span className="muted">(zip)</span><CopyButton text={data.image_names.zip} what="zip name" /></div>
+          </div>
+        </div>
+      )}
+      {data.not_included.length > 0 && (
+        <div className="small muted" style={{ padding: "10px 16px", borderTop: "1px solid var(--border)" }}>
+          Also published by the manufacturer but not a DealerWebs field: {data.not_included.join(", ")}.
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function ModelPanel({ id }: { id: string }) {
   const toast = useToast();
   const { data: m, error, isLoading } = useQuery({ queryKey: ["model", id], queryFn: () => api.get<ModelDetail>(`/models/${id}`) });
@@ -107,7 +182,8 @@ function ModelPanel({ id }: { id: string }) {
               </table>
             </div>
           </Card>
-          <Card title="CMS export" sub="Profile: generic semantic HTML — a placeholder until real Wild CMS Toolkit examples are supplied"
+          {activeSource !== null && <DealerWebsPanel modelId={id} sourceId={activeSource} />}
+          <Card title="Other formats" sub="Generic semantic HTML or JSON with the manufacturer's own labels and groups"
                 right={
                   <>
                     <div className="btn-group">

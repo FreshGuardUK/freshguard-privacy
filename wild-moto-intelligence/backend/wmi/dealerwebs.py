@@ -124,7 +124,8 @@ def map_specs(specs: list[dict[str, Any]]) -> DealerWebsSpecs:
         else:
             out.missing.append(label)
 
-    out.not_included = [rows[i]["field"] for i in range(len(rows)) if i not in used]
+    leftovers = [rows[i]["field"] for i in range(len(rows)) if i not in used]
+    out.not_included = list(dict.fromkeys(leftovers))  # same label in two groups → listed once
     return out
 
 
