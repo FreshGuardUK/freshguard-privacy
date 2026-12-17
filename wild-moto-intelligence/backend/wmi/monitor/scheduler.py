@@ -4,8 +4,10 @@
 * APScheduler runs a lightweight "dispatch" job every few minutes that queues any
   enabled source whose ``next_scan_at`` is due. Schedule state lives in the
   database, so restarts lose nothing and missed scans run on the next dispatch.
-* A weekly comprehensive job re-scans every enabled source without conditional
-  requests (guards against servers that wrongly answer 304).
+* An hourly "housekeeping" catch-up job makes the daily automatic backup and the
+  weekly comprehensive re-scan (every enabled source, without conditional requests,
+  guarding against servers that wrongly answer 304) whenever they are due — so a
+  desktop PC that is switched off at night still gets both.
 * Scheduled scans can be paused globally via the ``scheduling`` app setting.
 """
 
@@ -13,7 +15,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 
 from sqlalchemy import or_, select
 
@@ -99,22 +102,51 @@ class MonitorScheduler:
     def weekly_comprehensive(self) -> list[int]:
         if not scheduling_enabled():
             return []
-        return [sid for sid in all_enabled_source_ids() if self.executor.submit(sid, trigger="weekly", force_full=True)]
+        queued = [sid for sid in all_enabled_source_ids() if self.executor.submit(sid, trigger="weekly", force_full=True)]
+        with session_scope() as s:
+            row = s.get(AppSetting, "last_comprehensive_scan") or AppSetting(key="last_comprehensive_scan", value={})
+            row.value = {"at": utcnow().isoformat(), "queued": len(queued)}
+            s.add(row)
+        return queued
+
+    def weekly_comprehensive_if_due(self, days: float = 7.0) -> list[int]:
+        """Run the full re-scan if the last one is over a week old (desktop PCs are often off at night)."""
+        with session_scope() as s:
+            row = s.get(AppSetting, "last_comprehensive_scan")
+            last = (row.value or {}).get("at") if row else None
+        if last:
+            age_days = (utcnow() - datetime.fromisoformat(last)).total_seconds() / 86400
+            if age_days < days:
+                return []
+        return self.weekly_comprehensive()
+
+    def housekeeping(self) -> None:
+        """Hourly catch-up: daily automatic backup and weekly full re-scan, whenever they are due."""
+        from wmi.backup import auto_backup_if_due
+
+        try:
+            auto_backup_if_due()
+        except Exception:  # never let housekeeping stop the scheduler
+            log.exception("Automatic backup failed")
+        try:
+            self.weekly_comprehensive_if_due()
+        except Exception:
+            log.exception("Weekly comprehensive scan check failed")
 
     def start(self) -> None:
         from apscheduler.schedulers.background import BackgroundScheduler
-        from apscheduler.triggers.cron import CronTrigger
         from apscheduler.triggers.interval import IntervalTrigger
 
         settings = get_settings()
         sched = BackgroundScheduler(job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 3600})
         sched.add_job(self.dispatch_due, IntervalTrigger(minutes=settings.scheduler_dispatch_minutes),
                       id="dispatch_due", name="Queue due source scans")
-        sched.add_job(self.weekly_comprehensive, CronTrigger(day_of_week="sun", hour=3, minute=17),
-                      id="weekly_comprehensive", name="Weekly comprehensive scan")
+        sched.add_job(self.housekeeping, IntervalTrigger(hours=1), id="housekeeping",
+                      name="Daily backup and weekly full re-scan (catch-up)",
+                      next_run_time=utcnow() + timedelta(minutes=2))
         sched.start()
         self._scheduler = sched
-        log.info("Scheduler started (dispatch every %s min, weekly comprehensive scan Sundays 03:17)",
+        log.info("Scheduler started (dispatch every %s min; hourly catch-up for daily backups and weekly full scans)",
                  settings.scheduler_dispatch_minutes)
 
     def jobs(self) -> list[dict]:

@@ -6,7 +6,7 @@ import ast
 import csv
 import io
 from datetime import timedelta
-from pathlib import Path
+from pathlib import Path  # noqa: F401  (used by WMI below)
 
 import pytest
 from fastapi.testclient import TestClient
@@ -179,10 +179,75 @@ def test_scheduler_starts_with_jobs(temp_db):
     s = MonitorScheduler(ex)
     s.start()
     try:
-        assert s.running and {j["id"] for j in s.jobs()} == {"dispatch_due", "weekly_comprehensive"}
+        assert s.running and {j["id"] for j in s.jobs()} == {"dispatch_due", "housekeeping"}
     finally:
         s.shutdown()
         ex.shutdown()
+
+
+def test_weekly_comprehensive_catch_up(temp_db):
+    from wmi.monitor.scheduler import MonitorScheduler
+
+    class Recorder:
+        def __init__(self):
+            self.calls = []
+
+        def submit(self, sid, trigger="manual", force_full=False):
+            self.calls.append((sid, trigger, force_full))
+            return True
+
+    rec = Recorder()
+    sched = MonitorScheduler(rec)  # type: ignore[arg-type]
+    first = sched.weekly_comprehensive_if_due()
+    assert len(first) == 11 and all(c[1:] == ("weekly", True) for c in rec.calls)
+    assert sched.weekly_comprehensive_if_due() == []  # ran moments ago → not due
+    with db.session_scope() as s:
+        row = s.get(AppSetting, "last_comprehensive_scan")
+        row.value = {"at": (utcnow() - timedelta(days=8)).isoformat()}
+    assert len(sched.weekly_comprehensive_if_due()) == 11  # PC was off for a week → catches up
+
+
+@pytest.fixture()
+def backup_db(temp_db, monkeypatch):
+    """Point the backup module at the temporary test database."""
+    from wmi.config import reset_settings_cache
+
+    monkeypatch.setenv("WMI_DATABASE_URL", temp_db)
+    reset_settings_cache()
+    yield temp_db
+    reset_settings_cache()
+
+
+def test_auto_backup_due_and_pruning(backup_db):
+    import os
+    import time
+
+    from wmi import backup
+    from wmi.config import get_settings
+
+    first = backup.auto_backup_if_due()
+    assert first is not None and first.name.startswith("wmi-auto-")
+    assert backup.auto_backup_if_due() is None  # newest is fresh
+    manual = backup.create_backup()
+    # Make 20 old automatic backups, then a due run must prune down to the newest 14.
+    for i in range(20):
+        p = get_settings().backups_dir / f"wmi-auto-2026010{i % 9 + 1}-0000{i:02d}.db"
+        p.write_bytes(first.read_bytes())
+        old = time.time() - (30 + i) * 86400
+        os.utime(p, (old, old))
+    os.utime(first, (time.time() - 2 * 86400,) * 2)
+    newest = backup.auto_backup_if_due()
+    autos = [b for b in backup.list_backups() if b["name"].startswith("wmi-auto-")]
+    assert newest is not None and len(autos) == 14
+    assert any(b["name"] == newest.name for b in autos)
+    assert manual.exists()  # manual backups are never pruned
+
+
+def test_backup_names_unique_within_same_second(backup_db):
+    from wmi import backup
+
+    names = {backup.create_backup().name for _ in range(3)}
+    assert len(names) == 3
 
 
 # ---------------------------------------------------------------------------

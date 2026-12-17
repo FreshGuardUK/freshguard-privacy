@@ -63,6 +63,7 @@ class ScanOutcome:
     changes_detected: int = 0
     items_found: int = 0
     error: str | None = None
+    warning: bool = False  # this scan succeeded but raised a data-quality warning
     log: list[str] = field(default_factory=list)
 
 
@@ -163,7 +164,14 @@ def _scan(source_id: int, trigger: str, fetcher: Fetcher | None, force_full: boo
             scan.error_message = message
             scan.http_status = code or scan.http_status
             src.consecutive_failures = (src.consecutive_failures or 0) + 1
-            src.health = "blocked" if status == "blocked" else "error"
+            if status == "blocked":
+                src.health = "blocked"  # robots.txt decision: not transient
+            elif src.consecutive_failures >= settings.failures_before_error:
+                src.health = "error"
+            else:
+                # One-off failures (server hiccups, timeouts) are common on real sites:
+                # show a warning and retry before raising an error.
+                src.health = "warning"
             src.last_error = f"{kind}: {message}"
             backoff_hours = min(src.schedule_hours, 2 ** (src.consecutive_failures - 1))
             src.next_scan_at = now + timedelta(hours=backoff_hours)
@@ -176,7 +184,7 @@ def _scan(source_id: int, trigger: str, fetcher: Fetcher | None, force_full: boo
         else:
             assert result is not None
             _process(s, src, info, scan, adapter, result, baseline, settings, fetch, outcome)
-            _mark_success(src, now)
+            _mark_success(src, now, keep_warning=outcome.warning)
         scan.log = list(fetch.log)
         outcome.status = scan.status
         outcome.log = list(fetch.log)
@@ -188,12 +196,12 @@ def _scan(source_id: int, trigger: str, fetcher: Fetcher | None, force_full: boo
     return outcome
 
 
-def _mark_success(src: Source, now) -> None:
+def _mark_success(src: Source, now, *, keep_warning: bool = False) -> None:
+    """A successful scan clears earlier failures; only a warning raised by *this* scan stays."""
     src.last_success_at = now
     src.consecutive_failures = 0
     src.last_error = None
-    if src.health not in ("warning",):
-        src.health = "healthy"
+    src.health = "warning" if keep_warning else "healthy"
     src.next_scan_at = now + timedelta(hours=src.schedule_hours)
 
 
@@ -232,12 +240,11 @@ def _process(s: Session, src: Source, info: SourceInfo, scan: Scan, adapter: Ada
     active_before = sum(1 for st in previous_status.values() if st in ("active", "missing"))
     suspicious_drop = active_before >= 10 and len(items) < active_before * 0.5
     if suspicious_drop:
-        src.health = "warning"
+        outcome.warning = True
         fetch.note(f"Item count fell from {active_before} to {len(items)}; removals not processed this scan "
                    "(possible partial page or layout change).")
         scan.error_message = "Warning: unusually large drop in extracted items; removals skipped."
     else:
-        src.health = "healthy"
         for key, si in stored.items():
             if key in current_keys or si.status == "removed":
                 continue

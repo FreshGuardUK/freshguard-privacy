@@ -205,7 +205,8 @@ def test_scan_layout_break_keeps_previous_data(temp_db):
         assert s.scalar(select(func.count()).select_from(SourceItem).where(SourceItem.source_id == sid,
                                                                           SourceItem.status == "active")) == 60
         src = s.get(Source, sid)
-        assert src.health == "error" and src.consecutive_failures == 1 and src.next_scan_at is not None
+        # First failure shows a warning; a second consecutive one would show an error.
+        assert src.health == "warning" and src.consecutive_failures == 1 and src.next_scan_at is not None
         assert s.scalar(select(func.count()).select_from(Finding)) == 0
 
 
@@ -234,7 +235,10 @@ def test_scan_failures_recorded_with_backoff(temp_db, error, status, health):
     f = FixtureFetcher({RANGE: error})
     sid = _source_id(RANGE)
     out1 = scan_source(sid, fetcher=f)
-    out2 = scan_source(sid, fetcher=f)
+    with db.session_scope() as s:
+        # A single failure is a warning (likely transient); robots blocks are immediate.
+        assert s.get(Source, sid).health == ("blocked" if status == "blocked" else "warning")
+    scan_source(sid, fetcher=f)
     assert out1.status == status
     with db.session_scope() as s:
         src = s.get(Source, sid)
@@ -243,6 +247,20 @@ def test_scan_failures_recorded_with_backoff(temp_db, error, status, health):
         assert all(sc.error_message for sc in scans) and all(sc.log for sc in scans)
         delta = (src.next_scan_at - src.last_scan_at).total_seconds() / 3600
         assert 1.9 < delta < 2.1  # second failure → 2 h backoff
+
+
+def test_source_recovers_to_healthy_after_transient_failure(temp_db):
+    routes = {RANGE: 503}
+    f = FixtureFetcher(routes)
+    sid = _source_id(RANGE)
+    scan_source(sid, fetcher=f)
+    with db.session_scope() as s:
+        assert s.get(Source, sid).health == "warning"
+    routes[RANGE] = fixture_bytes("honda_range.html")
+    scan_source(sid, fetcher=f)
+    with db.session_scope() as s:
+        src = s.get(Source, sid)
+        assert (src.health, src.consecutive_failures, src.last_error) == ("healthy", 0, None)
 
 
 def test_scan_stores_raw_evidence_and_validators(temp_db):

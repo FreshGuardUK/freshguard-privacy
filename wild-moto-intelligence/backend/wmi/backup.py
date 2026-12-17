@@ -17,7 +17,7 @@ from wmi.config import get_settings
 
 log = logging.getLogger(__name__)
 
-BACKUP_NAME_RE = re.compile(r"^wmi-(backup|pre-restore)-\d{8}-\d{6}\.db$")
+BACKUP_NAME_RE = re.compile(r"^wmi-(backup|auto|pre-restore)-\d{8}-\d{6}(-\d+)?\.db$")
 
 
 class BackupError(RuntimeError):
@@ -36,8 +36,17 @@ def _stamp() -> str:
 
 
 def _copy(src: Path, dst: Path) -> None:
-    with sqlite3.connect(src) as s, sqlite3.connect(dst) as d:
-        s.backup(d)
+    # Close both connections explicitly: on Windows an open handle blocks later
+    # deletion/replacement of the file (``with connect()`` only commits, it does not close).
+    s = sqlite3.connect(src)
+    try:
+        d = sqlite3.connect(dst)
+        try:
+            s.backup(d)
+        finally:
+            d.close()
+    finally:
+        s.close()
 
 
 def create_backup(kind: str = "backup") -> Path:
@@ -46,10 +55,61 @@ def create_backup(kind: str = "backup") -> Path:
     src = _db_path()
     if not src.exists():
         raise BackupError("Database file does not exist yet")
-    dst = settings.backups_dir / f"wmi-{kind}-{_stamp()}.db"
+    stamp = _stamp()
+    dst = settings.backups_dir / f"wmi-{kind}-{stamp}.db"
+    n = 1
+    while dst.exists():  # two backups within the same second
+        dst = settings.backups_dir / f"wmi-{kind}-{stamp}-{n}.db"
+        n += 1
     _copy(src, dst)
     log.info("Database backup written to %s", dst)
     return dst
+
+
+def _auto_backups() -> list[Path]:
+    d = get_settings().backups_dir
+    if not d.exists():
+        return []
+    return sorted((p for p in d.glob("wmi-auto-*.db") if BACKUP_NAME_RE.match(p.name)),
+                  key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def prune_auto_backups(keep: int) -> list[str]:
+    """Delete automatic backups beyond the newest ``keep``. Manual backups are never touched."""
+    removed = []
+    for p in _auto_backups()[max(keep, 1):]:
+        try:
+            p.unlink()
+            removed.append(p.name)
+        except OSError as exc:  # e.g. file opened by antivirus on Windows: try again next time
+            log.warning("Could not delete old automatic backup %s: %s", p.name, exc)
+    return removed
+
+
+def auto_backup_if_due(max_age_hours: float = 20.0) -> Path | None:
+    """Make an automatic backup if the newest one is older than ``max_age_hours``.
+
+    Called at start-up and hourly, so a PC that is off at night still gets one backup a day.
+    """
+    settings = get_settings()
+    if not settings.auto_backup_enabled:
+        return None
+    try:
+        _db_path()
+    except BackupError:
+        return None
+    existing = _auto_backups()
+    if existing:
+        age_h = (datetime.now(timezone.utc).timestamp() - existing[0].stat().st_mtime) / 3600
+        if age_h < max_age_hours:
+            return None
+    try:
+        path = create_backup(kind="auto")
+    except BackupError as exc:
+        log.warning("Automatic backup skipped: %s", exc)
+        return None
+    prune_auto_backups(settings.auto_backup_keep)
+    return path
 
 
 def list_backups() -> list[dict]:

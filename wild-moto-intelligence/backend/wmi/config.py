@@ -54,6 +54,11 @@ class Settings(BaseSettings):
 
     # --- Detection ----------------------------------------------------------
     missing_scans_before_discontinued: int = 2
+    failures_before_error: int = 2  # consecutive failed scans before a source shows "Error"
+
+    # --- Backups ------------------------------------------------------------
+    auto_backup_enabled: bool = True
+    auto_backup_keep: int = 14  # automatic backups kept; manual backups are never pruned
     min_text_change_chars: int = 40
 
     # --- Frontend -----------------------------------------------------------

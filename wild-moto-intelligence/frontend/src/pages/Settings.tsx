@@ -56,8 +56,9 @@ export default function Settings() {
             <label className="check"><input type="checkbox" checked={data.scheduling.enabled} onChange={(e) => schedule.mutate(e.target.checked)} /> Run scheduled scans automatically</label>
             <div className="small ink-2">
               Every {data.scheduling.dispatch_minutes} minutes the app queues any source whose schedule is due (daily or weekly per source).
-              A comprehensive re-scan of every source runs on Sundays at 03:17. Failed sources retry with exponential backoff
-              (1 h, 2 h, 4 h … up to their normal schedule). Manual scans are always available.
+              A full re-scan of every source runs once a week — if the PC was off, it catches up within an hour of the
+              app starting. A single failed scan shows as a warning and retries (1 h, 2 h, 4 h … up to the normal
+              schedule); only repeated failures show as an error. Manual scans are always available.
             </div>
             {!data.scheduling.scheduler_process_enabled && <Callout tone="warning">The background scheduler is turned off in configuration (WMI_SCHEDULER_ENABLED=false).</Callout>}
           </div>
@@ -102,7 +103,7 @@ export default function Settings() {
           </div>
         </Card>
 
-        <Card title="Backups" sub="Consistent SQLite snapshots stored in the data folder"
+        <Card title="Backups" sub="Automatic daily backup (last 14 kept) plus any you make here — manual backups are never deleted"
               right={<button className="btn sm primary" onClick={() => backup.mutate()} disabled={backup.isPending}><DatabaseBackup size={14} aria-hidden /> Back up now</button>} flush>
           {!backups?.length ? <div className="empty small">No backups yet.</div> : (
             <table className="data">
