@@ -1,0 +1,118 @@
+name: Wild Moto Intelligence
+
+# Runs the real Windows installer and launcher on a Windows machine, plus the full
+# test suite and browser end-to-end tests on Linux, whenever the app changes.
+on:
+  push:
+    paths:
+      - "wild-moto-intelligence/**"
+      - ".github/workflows/wild-moto-intelligence.yml"
+  pull_request:
+    paths:
+      - "wild-moto-intelligence/**"
+  workflow_dispatch:
+    inputs:
+      live:
+        description: "Also run live checks against the real manufacturer websites"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wmi-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows — install.bat, tests, start.bat
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: wild-moto-intelligence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run install.bat (the same script users double-click)
+        shell: cmd
+        env:
+          WMI_PYTHON: python
+        run: install.bat
+
+      - name: Backend tests on Windows
+        shell: cmd
+        run: |
+          backend\.venv\Scripts\python.exe -m pip install pytest respx
+          if errorlevel 1 exit /b 1
+          cd backend
+          .venv\Scripts\python.exe -m pytest -p no:cacheprovider
+
+      - name: Command-line helpers (wmi.bat)
+        shell: cmd
+        run: |
+          call wmi.bat sources
+          if errorlevel 1 exit /b 1
+          call wmi.bat backup
+
+      - name: Start the app with start.bat and check the dashboard loads
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "start.bat", "--no-browser" -PassThru -WorkingDirectory (Get-Location)
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            try {
+              $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8765/api/health" -TimeoutSec 2
+              if ($r.StatusCode -eq 200) { $ok = $true; break }
+            } catch { }
+            Start-Sleep -Seconds 1
+          }
+          if (-not $ok) { throw "The app did not start within 90 seconds" }
+          $page = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8765/"
+          if ($page.Content -notmatch 'id="root"') { throw "The dashboard page was not served" }
+          $overview = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8765/api/overview"
+          Write-Output $overview.Content
+          if ($overview.Content -notmatch '"monitored":3') { throw "Seeded manufacturers missing" }
+          taskkill /F /T /PID $proc.Id | Out-Null
+
+      - name: Show app log on failure
+        if: failure()
+        shell: pwsh
+        run: if (Test-Path data/logs/wmi.log) { Get-Content data/logs/wmi.log -Tail 80 }
+
+  linux:
+    name: Linux — tests and browser end-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: wild-moto-intelligence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install (install.sh)
+        run: ./install.sh
+      - name: Backend tests
+        run: |
+          backend/.venv/bin/python -m pip install -q pytest respx
+          cd backend && .venv/bin/python -m pytest -p no:cacheprovider
+      - name: Browser end-to-end tests
+        run: |
+          cd frontend
+          npx playwright install --with-deps chromium
+          npm run e2e -- --trace off
+      - name: Live checks against manufacturer websites
+        if: github.event_name == 'workflow_dispatch' && inputs.live
+        run: cd backend && .venv/bin/python -m pytest -m live -p no:cacheprovider -o addopts="" -s

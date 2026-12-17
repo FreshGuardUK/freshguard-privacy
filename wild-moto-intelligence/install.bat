@@ -1,13 +1,16 @@
 @echo off
 rem Wild Moto Intelligence - one-time installer for Windows.
 rem Requires Python 3.11+ (python.org, tick "Add python.exe to PATH") and Node.js 20+ (nodejs.org).
+rem Optional: set WMI_PYTHON to the Python command to use (e.g. "py -3.12") if you have several.
 setlocal
 cd /d "%~dp0"
+if defined CI set "WMI_NO_PAUSE=1"
 echo.
 echo === Wild Moto Intelligence installer ===
 echo.
 set "PY=python"
 where py >nul 2>nul && set "PY=py -3"
+if defined WMI_PYTHON set "PY=%WMI_PYTHON%"
 %PY% -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>nul
 if errorlevel 1 goto :need_python
 if not exist "backend\.venv\Scripts\python.exe" (
@@ -35,21 +38,21 @@ echo Preparing the database...
 if errorlevel 1 goto :failed
 echo.
 echo Installation complete. Double-click start.bat to launch Wild Moto Intelligence.
-pause
+if not defined WMI_NO_PAUSE pause
 exit /b 0
 :need_python
 echo Python 3.11 or newer was not found. Install it from https://www.python.org/downloads/
 echo and tick "Add python.exe to PATH" during setup, then run install.bat again.
-pause
+if not defined WMI_NO_PAUSE pause
 exit /b 1
 :need_node
 echo Node.js was not found. Install the LTS version from https://nodejs.org/ then run install.bat again.
-pause
+if not defined WMI_NO_PAUSE pause
 exit /b 1
 :failed_popd
 popd
 :failed
 echo.
 echo Installation failed - see the messages above and docs\TROUBLESHOOTING.md.
-pause
+if not defined WMI_NO_PAUSE pause
 exit /b 1

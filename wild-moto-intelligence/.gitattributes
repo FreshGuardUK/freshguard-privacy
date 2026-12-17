@@ -1,3 +1,5 @@
 *.bat text eol=crlf
 *.sh text eol=lf
 *.py text eol=lf
+# Saved real web pages: keep exact bytes on every platform
+backend/tests/fixtures/** -text
