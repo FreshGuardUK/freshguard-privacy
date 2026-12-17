@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from wmi.api import serializers as ser
 from wmi.db import get_db
+from wmi.dealerwebs import image_filename, images_zip_name, map_specs
 from wmi.exporters import PROFILES, specs_to_html, specs_to_json, validate_export_html
 from wmi.models import ColourOption, Finding, Manufacturer, ModelYear, MotorcycleModel, Source, SourceItem, SpecValue
 
@@ -87,21 +88,16 @@ def get_model(model_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     return d
 
 
+DEALERWEBS_PROFILE = {"key": "dealerwebs", "label": "DealerWebs CMS (house format: bold label, line break, value)"}
+
+
 @router.get("/export-profiles")
 def export_profiles() -> list[dict[str, Any]]:
-    return [{"key": p.key, "label": p.label} for p in PROFILES.values()]
+    return [DEALERWEBS_PROFILE] + [{"key": p.key, "label": p.label} for p in PROFILES.values()]
 
 
-@router.get("/models/{model_id}/export")
-def export_specs(model_id: int, format: Literal["html", "json"] = "html", profile: str = "generic_semantic",
-                 source_id: int | None = None, download: bool = False, db: Session = Depends(get_db)) -> Response:
-    m = db.get(MotorcycleModel, model_id)
-    if m is None:
-        raise HTTPException(404, "Model not found")
-    prof = PROFILES.get(profile)
-    if prof is None:
-        raise HTTPException(422, f"Unknown export profile '{profile}'")
-    specs = _current_specs(db, m.id)
+def _single_source_specs(db: Session, model: MotorcycleModel, source_id: int | None):
+    specs = _current_specs(db, model.id)
     if source_id:
         specs = [s for s in specs if s["source_id"] == source_id]
     if not specs:
@@ -111,18 +107,67 @@ def export_specs(model_id: int, format: Literal["html", "json"] = "html", profil
         raise HTTPException(409, "Specifications come from more than one source; choose one with ?source_id= "
                                  "so values are never silently merged")
     years = sorted({s["model_year"] for s in specs if s["model_year"]})
-    year = years[-1] if years else None
-    urls = sorted({s["source_url"] for s in specs})
-    if format == "json":
-        body, media = specs_to_json(m.name, year, specs, prof, urls), "application/json"
+    return specs, (years[-1] if years else None), sorted({s["source_url"] for s in specs})
+
+
+@router.get("/models/{model_id}/dealerwebs")
+def dealerwebs_specs(model_id: int, source_id: int | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Specifications mapped to the DealerWebs CMS field list, for per-field copying."""
+    m = db.get(MotorcycleModel, model_id)
+    if m is None:
+        raise HTTPException(404, "Model not found")
+    specs, year, urls = _single_source_specs(db, m, source_id)
+    mapped = map_specs(specs)
+    brand = m.manufacturer.name
+    colours = sorted(set(db.scalars(select(ColourOption.name).where(ColourOption.model_id == m.id,
+                                                                   ColourOption.active.is_(True))).all()))
+    return {
+        "model": m.name, "manufacturer": brand, "model_year": year, "sources": urls,
+        "fields": mapped.fields, "not_confirmed": mapped.missing, "not_included": mapped.not_included,
+        "text": mapped.as_text(), "html": mapped.as_html(),
+        "colours": colours,
+        "image_names": {
+            "zip": images_zip_name(brand, m.name),
+            "per_colour": {c: image_filename(brand, m.name, c) for c in colours},
+        },
+    }
+
+
+@router.get("/models/{model_id}/export")
+def export_specs(model_id: int, format: Literal["html", "json", "text"] = "html", profile: str = "generic_semantic",
+                 source_id: int | None = None, download: bool = False, db: Session = Depends(get_db)) -> Response:
+    m = db.get(MotorcycleModel, model_id)
+    if m is None:
+        raise HTTPException(404, "Model not found")
+    if profile != "dealerwebs" and profile not in PROFILES:
+        raise HTTPException(422, f"Unknown export profile '{profile}'")
+    specs, year, urls = _single_source_specs(db, m, source_id)
+    if profile == "dealerwebs":
+        mapped = map_specs(specs)
+        if format == "json":
+            body, media = mapped.as_json(model=m.name, manufacturer=m.manufacturer.name, model_year=year,
+                                         sources=urls), "application/json"
+        elif format == "text":
+            body, media = mapped.as_text(), "text/plain; charset=utf-8"
+        else:
+            body, media = mapped.as_html(), "text/html; charset=utf-8"
     else:
-        body, media = specs_to_html(m.name, year, specs, prof, urls), "text/html; charset=utf-8"
+        prof = PROFILES[profile]
+        if format == "json":
+            body, media = specs_to_json(m.name, year, specs, prof, urls), "application/json"
+        elif format == "text":
+            body = "\n\n".join(f"{s['field']}\n{s['value']}" for s in specs)
+            media = "text/plain; charset=utf-8"
+        else:
+            body, media = specs_to_html(m.name, year, specs, prof, urls), "text/html; charset=utf-8"
+    if format == "html":
         problems = validate_export_html(body)
         if problems:
             raise HTTPException(500, f"Export failed validation: {'; '.join(problems)}")
     headers = {"X-Content-Type-Options": "nosniff"}
+    ext = {"html": "html", "json": "json", "text": "txt"}[format]
     if download:
-        headers["Content-Disposition"] = f'attachment; filename="{m.slug}-specifications.{format}"'
+        headers["Content-Disposition"] = f'attachment; filename="{m.slug}-specifications.{ext}"'
     if format == "html" and not download:
         media = "text/plain; charset=utf-8"  # shown as source text in the dashboard, never rendered
     return Response(body, media_type=media, headers=headers)

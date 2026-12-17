@@ -50,6 +50,7 @@ class UTCDateTime(TypeDecorator):
 
 _engine: Engine | None = None
 _SessionLocal: sessionmaker[Session] | None = None
+_engine_url: str | None = None  # the exact URL the engine was opened with
 
 
 def _sqlite_pragmas(dbapi_conn, _record) -> None:
@@ -73,13 +74,14 @@ def make_engine(url: str) -> Engine:
 
 def init_engine(settings: Settings | None = None, url: str | None = None) -> Engine:
     """(Re)initialise the global engine. Tests call this with a temp database."""
-    global _engine, _SessionLocal
+    global _engine, _SessionLocal, _engine_url
     settings = settings or get_settings()
     if url is None:
         settings.ensure_dirs()
         url = settings.resolved_database_url
     if _engine is not None:
         _engine.dispose()
+    _engine_url = url
     _engine = make_engine(url)
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False, future=True)
     return _engine
@@ -125,9 +127,15 @@ def get_db() -> Iterator[Session]:
 def alembic_config(url: str | None = None):
     from alembic.config import Config
 
+    if url is None:
+        get_engine()
+        url = _engine_url
+    # Alembic stores options in a ConfigParser, where "%" starts an interpolation. Escape it:
+    # Windows paths rendered as URLs contain "%3A" (the drive-letter colon), and folder names
+    # may contain "%" themselves. (Verified failure on a Windows CI runner before this fix.)
     cfg = Config()
-    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
-    cfg.set_main_option("sqlalchemy.url", url or str(get_engine().url.render_as_string(hide_password=False)))
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR).replace("%", "%%"))
+    cfg.set_main_option("sqlalchemy.url", str(url).replace("%", "%%"))
     return cfg
 
 

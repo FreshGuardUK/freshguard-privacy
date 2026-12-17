@@ -46,6 +46,26 @@ def test_migrations_upgrade_downgrade_and_match_models(tmp_path):
     assert diffs == [], f"Models and migrations differ: {diffs}"
 
 
+def test_migrations_with_drive_colon_in_path(tmp_path):
+    """Regression: Windows CI failed with 'invalid interpolation syntax' for sqlite:///D%3A/... URLs.
+
+    A colon in the path (like a Windows drive letter) used to be re-rendered as "%3A" and
+    then broke Alembic's config parser. A folder named "D:" reproduces that on any OS.
+    """
+    folder = tmp_path / "D:" / "Wild Moto data"
+    folder.mkdir(parents=True)
+    url = f"sqlite:///{(folder / 'wmi.db').as_posix()}"
+    db.init_engine(url=url)
+    try:
+        db.run_migrations()  # no explicit URL: uses the engine's own URL, like the app does
+        assert db.alembic_config().get_main_option("sqlalchemy.url") == url
+        from sqlalchemy import inspect
+
+        assert "findings" in inspect(db.get_engine()).get_table_names()
+    finally:
+        db.get_engine().dispose()
+
+
 def test_seed_is_idempotent_and_has_only_verified_sources(temp_db):
     from wmi.seed import seed_database
 
